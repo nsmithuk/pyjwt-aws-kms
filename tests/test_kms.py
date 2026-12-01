@@ -2,6 +2,7 @@ import hashlib
 
 import jwt
 import pytest
+from botocore.exceptions import ClientError
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
 from pyjwt_aws_kms import KMSAlgorithm, KMSKey, register_algorithms
@@ -35,8 +36,8 @@ def kms() -> FakeKMS:
     return FakeKMS()
 
 
-def make_key(kms: FakeKMS, private_key) -> KMSKey:
-    return KMSKey(kms.add_key(private_key), kms)  # type: ignore[arg-type]
+def make_key(kms: FakeKMS, private_key, **kwargs) -> KMSKey:
+    return KMSKey(kms.add_key(private_key), kms, **kwargs)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(("alg", "new_key", "digest"), CASES, ids=[c[0] for c in CASES])
@@ -127,30 +128,62 @@ def test_minimum_key_length_warns_for_local_keys():
         jwt.encode({}, WEAK_RSA_KEY, algorithm="RS256")
 
 
-def test_minimum_key_length_enforced_for_kms_keys(kms):
-    jws = jwt.PyJWS(options={"enforce_minimum_key_length": True})
-    register_algorithms(jws)
-    with pytest.raises(jwt.InvalidKeyError, match="1024 bits"):
-        jws.encode(b"{}", make_key(kms, WEAK_RSA_KEY), algorithm="RS256")
+# KMS itself would accept these keys: both algorithms use ECDSA_SHA_256.
+AMBIGUOUS_CASES = [("ES256", ec.SECP256K1), ("ES256K", ec.SECP256R1)]
+
+
+@pytest.mark.parametrize(
+    ("alg", "new_key"),
+    [(a, lambda c=c: ec.generate_private_key(c())) for a, c in AMBIGUOUS_CASES]
+    + [("ES256", lambda: RSA_KEY)],
+)
+def test_sign_checks_key_for_es256_and_es256k(kms, alg, new_key):
+    key = make_key(kms, new_key())
+    with pytest.raises(jwt.InvalidKeyError):
+        jwt.encode({"sub": "x"}, key, algorithm=alg)
     assert kms.sign_calls == []
+
+
+@pytest.mark.parametrize(("alg", "new_key", "digest"), CASES, ids=[c[0] for c in CASES])
+def test_sign_fetches_public_key_only_for_es256_and_es256k(kms, alg, new_key, digest):
+    key = make_key(kms, new_key())
+    jwt.encode({"sub": "x"}, key, algorithm=alg)
+    jwt.encode({"sub": "x"}, key, algorithm=alg)
+    assert kms.get_public_key_calls == (1 if alg in ("ES256", "ES256K") else 0)
+
+
+@pytest.mark.parametrize("alg", ["ES256", "ES256K"])
+def test_opt_out_signs_without_fetching_public_key(kms, alg):
+    private = {"ES256": ec.SECP256R1, "ES256K": ec.SECP256K1}[alg]
+    key = make_key(kms, ec.generate_private_key(private()), check_curve_on_sign=False)
+    token = jwt.encode({"sub": "x"}, key, algorithm=alg)
+    assert kms.get_public_key_calls == 0
+    assert jwt.decode(token, key, algorithms=[alg]) == {"sub": "x"}
+
+
+@pytest.mark.parametrize(("alg", "curve"), AMBIGUOUS_CASES)
+def test_opt_out_does_not_disable_check_on_verify(kms, alg, curve):
+    key = make_key(kms, ec.generate_private_key(curve()), check_curve_on_sign=False)
+    token = jwt.encode({"sub": "x"}, key, algorithm=alg)
+    with pytest.raises(jwt.InvalidKeyError):
+        jwt.decode(token, key, algorithms=[alg])
 
 
 @pytest.mark.parametrize(
     ("alg", "new_key"),
     [
-        # KMS itself would accept these two: both use ECDSA_SHA_256.
-        ("ES256", lambda: ec.generate_private_key(ec.SECP256K1())),
-        ("ES256K", lambda: ec.generate_private_key(ec.SECP256R1())),
+        ("ES384", lambda: ec.generate_private_key(ec.SECP256R1())),
+        ("ES512", lambda: ec.generate_private_key(ec.SECP256R1())),
         ("RS256", lambda: ec.generate_private_key(ec.SECP256R1())),
-        ("ES256", lambda: RSA_KEY),
+        ("PS256", lambda: ec.generate_private_key(ec.SECP256R1())),
         ("EdDSA", lambda: RSA_KEY),
     ],
 )
-def test_sign_rejects_key_that_does_not_match_alg(kms, alg, new_key):
+def test_other_mismatches_are_rejected_by_kms(kms, alg, new_key):
     key = make_key(kms, new_key())
-    with pytest.raises(jwt.InvalidKeyError):
+    with pytest.raises(ClientError, match="InvalidKeyUsageException"):
         jwt.encode({"sub": "x"}, key, algorithm=alg)
-    assert kms.sign_calls == []
+    assert kms.get_public_key_calls == 0
 
 
 def test_verify_with_wrong_key_family_raises_invalid_key(kms):

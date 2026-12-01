@@ -29,6 +29,9 @@ _SPECS: dict[str, tuple[str, type[ec.EllipticCurve] | None]] = {
 # Ed25519 is the only algorithm here without a KMS DIGEST mode, so it is sent RAW.
 # Everything else is hashed locally and sent as DIGEST.
 _RAW_MESSAGE_ALGORITHMS = {"ED25519_SHA_512"}
+# ES256 and ES256K both use this, and KMS accepts it for P-256 and secp256k1 keys alike,
+# so it cannot catch a mix-up. It rejects every other key/algorithm mismatch itself.
+_AMBIGUOUS_SIGNING_ALGORITHM = "ECDSA_SHA_256"
 # KMS limit for MessageType=RAW.
 _MAX_RAW_MESSAGE_BYTES = 4096
 
@@ -73,7 +76,9 @@ class KMSAlgorithm(Algorithm):
     @override
     def check_key_length(self, key: Any) -> str | None:
         if isinstance(key, KMSKey):
-            return self._delegate.check_key_length(self._checked_public_key(key))
+            # KMS has no undersized keys (its RSA minimum is 2048 bits), so don't
+            # fetch the public key, which signing may not have permission to do.
+            return None
         return self._delegate.check_key_length(key)
 
     @override
@@ -81,9 +86,11 @@ class KMSAlgorithm(Algorithm):
         if not isinstance(key, KMSKey):
             return self._delegate.sign(msg, key)
 
-        # KMS does not catch every mismatch (ES256 and ES256K share ECDSA_SHA_256),
-        # so check the key locally before signing. The public key is cached.
-        self._checked_public_key(key)
+        if (
+            key.check_curve_on_sign
+            and self.signing_algorithm == _AMBIGUOUS_SIGNING_ALGORITHM
+        ):
+            self._checked_public_key(key)
 
         if self.signing_algorithm in _RAW_MESSAGE_ALGORITHMS:
             if len(msg) > _MAX_RAW_MESSAGE_BYTES:
