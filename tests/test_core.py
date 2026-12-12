@@ -21,7 +21,12 @@ from jwt.algorithms import has_crypto
 from pyasn1.codec.der import encoder
 from pyasn1.type import univ
 
-from pyjwt_aws_kms import KMSAlgorithm, KMSKey, KMSPublicKey, register_aws_kms_algorithms
+from pyjwt_aws_kms import (
+    KMSAlgorithm,
+    KMSKey,
+    KMSPublicKey,
+    register_aws_kms_algorithms,
+)
 from pyjwt_aws_kms.algorithms import _SPECS
 
 from .stub_kms import StubKMS
