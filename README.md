@@ -21,6 +21,7 @@ from pyjwt_aws_kms import KMSKey, register_algorithms
 register_algorithms()
 
 key = KMSKey("arn:aws:kms:eu-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab")
+
 token = jwt.encode(
     {"sub": "user-123", "exp": datetime.now(tz=UTC) + timedelta(minutes=15)},
     key,
