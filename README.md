@@ -23,7 +23,7 @@ register_aws_kms_algorithms()
 key = KMSKey("arn:aws:kms:eu-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab")
 
 token = jwt.encode(
-    {"sub": "user-123", "exp": datetime.now(tz=UTC) + timedelta(minutes=15)},
+    {"sub": "user-123", "exp": datetime.now(tz=UTC) + timedelta(minutes=1)},
     key,
     algorithm="ES256",
 )
@@ -117,7 +117,7 @@ token = jwt.encode(
     {
         "sub": "user-123",
         "iss": "https://example.com",
-        "exp": datetime.now(tz=UTC) + timedelta(minutes=15),
+        "exp": datetime.now(tz=UTC) + timedelta(minutes=1),
     },
     key,
     algorithm="RS256",
