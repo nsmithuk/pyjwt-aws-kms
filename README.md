@@ -1,11 +1,16 @@
 # pyjwt-aws-kms
 
-Sign asymmetric JWTs using AWS KMS without requiring native cryptographic dependencies. Optional
-local verification avoids per-token AWS requests.
+Sign JSON Web Tokens (JWTs) using asymmetric keys held in AWS Key Management Service (KMS),
+without exposing private key material to your application.
 
-The library plugs into [PyJWT](https://pyjwt.readthedocs.io/). The private key never leaves
-[AWS KMS](https://aws.amazon.com/kms/): your application prepares what is to be signed, KMS signs it,
-and the library turns KMS's signature into a JWS signature.
+The library extends PyJWT, allowing you to sign tokens with AWS KMS through the familiar
+`jwt.encode()` interface. Signing requires only pure Python dependencies, making it particularly
+suitable for AWS Lambda and lightweight containers.
+
+Optional local verification uses the public key retrieved from KMS and cached in memory, avoiding
+the latency, cost and availability implications of calling AWS KMS for every token verification.
+
+No changes to how you construct JWTs, manage claims or choose algorithms are required.
 
 ```python
 from datetime import UTC, datetime, timedelta
