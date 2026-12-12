@@ -61,7 +61,8 @@ class KMSKey:
         self._key_id = key_id
         self._check_curve_on_sign = check_curve_on_sign
         self._client = client
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # guards _public_key
+        self._client_lock = threading.Lock()  # separate: public_key() needs client
         self._public_key: KMSPublicKey | None = None
         self._loaded: Any = None  # _public_key loaded into cryptography
 
@@ -76,7 +77,10 @@ class KMSKey:
     @property
     def client(self) -> KMSClient:
         if self._client is None:
-            self._client = boto3.client("kms")
+            # boto3's default session is not thread-safe, so create one client once.
+            with self._client_lock:
+                if self._client is None:
+                    self._client = boto3.client("kms")
         return self._client
 
     def public_key(self) -> KMSPublicKey:
@@ -86,6 +90,11 @@ class KMSKey:
         :raises jwt.InvalidKeyError: if the KMS key's usage is not ``SIGN_VERIFY``.
             Such a response is not cached.
         """
+        # Fast path, without the lock: the value is set once, only when complete,
+        # and never changes. Read it once so the check and the return agree.
+        public_key = self._public_key
+        if public_key is not None:
+            return public_key
         # One fetch, so every caller (and _loaded) sees the same key, even if an
         # alias moves while concurrent first calls are in flight.
         with self._lock:

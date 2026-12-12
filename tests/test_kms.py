@@ -101,7 +101,7 @@ def test_wrong_curve_rejected(kms):
     signer = make_key(kms, ec.generate_private_key(ec.SECP384R1()))
     other = make_key(kms, ec.generate_private_key(ec.SECP256R1()))
     token = jwt.encode({"sub": "x"}, signer, algorithm="ES384")
-    with pytest.raises(jwt.InvalidKeyError):
+    with pytest.raises(jwt.InvalidAlgorithmError):
         jwt.decode(token, other, algorithms=["ES384"])
 
 
@@ -178,8 +178,10 @@ def test_opt_out_signs_without_fetching_public_key(kms, alg):
 def test_opt_out_does_not_disable_check_on_verify(kms, alg, curve):
     key = make_key(kms, ec.generate_private_key(curve()), check_curve_on_sign=False)
     token = jwt.encode({"sub": "x"}, key, algorithm=alg)
-    with pytest.raises(jwt.InvalidKeyError):
+    # Both curves report ECDSA_SHA_256, so PyJWT's curve check rejects the key.
+    with pytest.raises(jwt.InvalidAlgorithmError, match="curve") as excinfo:
         jwt.decode(token, key, algorithms=[alg])
+    assert isinstance(excinfo.value.__cause__, jwt.InvalidKeyError)
 
 
 @pytest.mark.parametrize(
@@ -199,10 +201,10 @@ def test_other_mismatches_are_rejected_by_kms(kms, alg, new_key):
     assert kms.get_public_key_calls == 0
 
 
-def test_verify_with_wrong_key_family_raises_invalid_key(kms):
+def test_verify_with_wrong_key_family_raises_invalid_algorithm(kms):
     token = jwt.encode({"sub": "x"}, make_key(kms, RSA_KEY), algorithm="RS256")
     ec_key = make_key(kms, ec.generate_private_key(ec.SECP256R1()))
-    with pytest.raises(jwt.InvalidKeyError):
+    with pytest.raises(jwt.InvalidAlgorithmError):
         jwt.decode(token, ec_key, algorithms=["RS256"])
 
 
@@ -238,7 +240,7 @@ def test_verify_with_wrong_key_family_raises_invalid_key(kms):
 )
 def test_verify_rejects_wrong_family_or_curve(kms, alg, signer, verifier):
     token = jwt.encode({"sub": "x"}, make_key(kms, signer), algorithm=alg)
-    with pytest.raises(jwt.InvalidKeyError):
+    with pytest.raises(jwt.InvalidAlgorithmError):
         jwt.decode(token, make_key(kms, verifier()), algorithms=[alg])
 
 
@@ -321,7 +323,7 @@ def test_signing_algorithm_not_allowed_by_kms_rejected(kms):
     )
     signer = make_key(kms, RSA_KEY)
     token = jwt.encode({"sub": "x"}, signer, algorithm="PS256")
-    with pytest.raises(jwt.InvalidKeyError, match="RSASSA_PSS_SHA_256"):
+    with pytest.raises(jwt.InvalidAlgorithmError, match="RSASSA_PSS_SHA_256"):
         jwt.decode(token, key, algorithms=["PS256"])
     token = jwt.encode({"sub": "x"}, signer, algorithm="RS256")
     assert jwt.decode(token, key, algorithms=["RS256"]) == {"sub": "x"}
@@ -334,7 +336,7 @@ def test_missing_signing_algorithms_rejected(kms, allowed):
         kms,  # type: ignore[arg-type]
     )
     token = jwt.encode({"sub": "x"}, make_key(kms, RSA_KEY), algorithm="RS256")
-    with pytest.raises(jwt.InvalidKeyError, match="RSASSA_PKCS1_V1_5_SHA_256"):
+    with pytest.raises(jwt.InvalidAlgorithmError, match="RSASSA_PKCS1_V1_5_SHA_256"):
         jwt.decode(token, key, algorithms=["RS256"])
 
 
@@ -482,3 +484,16 @@ def test_der_conversion_matches_cryptography(alg, curve, hash_alg):
         r, s = decode_dss_signature(der)
         raw = _der_to_raw_signature(der, width)
         assert raw == r.to_bytes(width, "big") + s.to_bytes(width, "big")
+
+
+def test_token_naming_an_algorithm_the_key_cannot_verify_is_an_invalid_token(kms):
+    """An application catching only InvalidTokenError rejects the token, rather
+    than failing, when its header picks another allowed algorithm."""
+    rsa_key = make_key(kms, RSA_KEY)
+    ec_key = make_key(kms, ec.generate_private_key(ec.SECP256R1()))
+    for token, key in [
+        (jwt.encode({"sub": "x"}, ec_key, algorithm="ES256"), rsa_key),
+        (jwt.encode({"sub": "x"}, rsa_key, algorithm="RS256"), ec_key),
+    ]:
+        with pytest.raises(jwt.InvalidTokenError):
+            jwt.decode(token, key, algorithms=["RS256", "ES256"])

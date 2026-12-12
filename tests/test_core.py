@@ -299,6 +299,15 @@ def test_new_key_instance_fetches_current_key_info(kms):
     assert KMSKey("alias/signing", kms).public_key().key_arn == kms.arn(new)  # type: ignore[arg-type]
 
 
+def test_cached_public_key_is_returned_without_the_lock(kms):
+    key = KMSKey(kms.add_key("ECC_NIST_P256"), kms)  # type: ignore[arg-type]
+    cached = key.public_key()
+    # A held lock would block a call that took it; the cached path must not.
+    with key._lock:
+        assert key.public_key() is cached
+    assert kms.get_public_key_calls == 1
+
+
 def test_concurrent_first_use_fetches_once_and_agrees(kms):
     first, second = kms.add_key("ECC_NIST_P256"), kms.add_key("ECC_NIST_P256")
     kms.set_alias("alias/signing", first)
@@ -476,3 +485,31 @@ def test_key_identity_is_read_only(kms):
     with pytest.raises(AttributeError):
         key.check_curve_on_sign = False  # type: ignore[misc]
     assert repr(key) == "KMSKey(key_id='key-0')"
+
+
+def test_client_created_once_under_concurrency(monkeypatch):
+    import pyjwt_aws_kms.key as key_module
+
+    created = []
+
+    def slow_client(service):
+        time.sleep(0.01)
+        created.append(object())
+        return created[-1]
+
+    monkeypatch.setattr(key_module.boto3, "client", slow_client)
+    key = KMSKey("alias/x")
+    barrier = threading.Barrier(8)
+    seen = []
+
+    def use():
+        barrier.wait()
+        seen.append(key.client)
+
+    threads = [threading.Thread(target=use) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(created) == 1
+    assert all(c is created[0] for c in seen)

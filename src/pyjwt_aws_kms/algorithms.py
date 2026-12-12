@@ -13,7 +13,7 @@ from typing import Any, NamedTuple, override
 
 import jwt
 from jwt.algorithms import Algorithm, has_crypto
-from jwt.exceptions import InvalidKeyError
+from jwt.exceptions import InvalidAlgorithmError, InvalidKeyError
 from pyasn1.codec.der import decoder as der_decoder
 from pyasn1.codec.der import encoder as der_encoder
 from pyasn1.error import PyAsn1Error
@@ -172,18 +172,25 @@ class KMSAlgorithm(Algorithm):
         delegate = self._require_delegate()
         if not isinstance(key, KMSKey):
             return delegate.verify(msg, key, sig)
+        # The token's header picks the algorithm, so a mismatch with the key is the
+        # token's fault: raise InvalidAlgorithmError (an InvalidTokenError), as PyJWT
+        # does for an algorithm outside `algorithms`, so an application catching
+        # InvalidTokenError rejects the token rather than failing. A bad key itself
+        # (wrong usage, KMS errors) is still raised as such, from public_key().
         if self.signing_algorithm not in key.signing_algorithms():
-            raise InvalidKeyError(
+            raise InvalidAlgorithmError(
                 f"{key!r} does not allow the KMS signing algorithm "
                 f"{self.signing_algorithm}"
             )
+        loaded = key._loaded_public_key()
         try:
             # PyJWT checks the key family and, for ECDSA, the curve.
-            public_key = delegate.prepare_key(key._loaded_public_key())
-        except TypeError as e:
-            # PyJWT's RSA and EC algorithms raise TypeError for the wrong family.
-            raise InvalidKeyError(
-                f"{key!r} has the wrong key type for {self._name}"
+            public_key = delegate.prepare_key(loaded)
+        except (TypeError, InvalidKeyError) as e:
+            # PyJWT's RSA and EC algorithms raise TypeError for the wrong family,
+            # and InvalidKeyError for the wrong curve.
+            raise InvalidAlgorithmError(
+                f"{key!r} has the wrong key type or curve for {self._name}"
             ) from e
         return delegate.verify(msg, public_key, sig)
 

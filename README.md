@@ -131,8 +131,18 @@ claims = jwt.decode(token, key, algorithms=["RS256"], issuer="https://example.co
 
 The first verification fetches the public key with `kms:GetPublicKey`. After that, verification is
 local: no AWS request per token. The library checks that the KMS key's usage is `SIGN_VERIFY` and that KMS reports the requested signing algorithm as
-supported. PyJWT checks that the key's family and (for ECDSA) curve match the token's algorithm. A mismatch
-raises `jwt.InvalidKeyError`.
+supported. PyJWT checks that the key's family and (for ECDSA) curve match the token's algorithm.
+
+The token's header chooses the algorithm, so a token whose algorithm the key can't verify is
+rejected like any other bad token: `jwt.InvalidAlgorithmError`, a `jwt.InvalidTokenError`. A key
+that can't be used at all (its usage isn't `SIGN_VERIFY`) raises `jwt.InvalidKeyError`, which is a
+`jwt.PyJWTError` but not a `jwt.InvalidTokenError`. KMS and network failures while fetching the
+public key raise `botocore` exceptions. Neither of these comes from the token, so don't report
+them to the client as "invalid token". To find them at startup rather than on the first request,
+call `key.public_key()` when the application starts.
+
+PyJWT itself raises `TypeError` if a token names an HMAC algorithm (`HS256` and so on) that is in
+`algorithms` and the key is a `KMSKey`. Don't allow HMAC algorithms when verifying with a KMS key.
 
 If your application uses `kid` to select a verification key, treat the incoming value as untrusted.
 Look it up in a trusted mapping and reject unknown identifiers rather than passing the value
