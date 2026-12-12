@@ -25,7 +25,7 @@ key = KMSKey("arn:aws:kms:eu-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-123
 token = jwt.encode(
     {"sub": "user-123", "exp": datetime.now(tz=UTC) + timedelta(minutes=1)},
     key,
-    algorithm="ES256",
+    algorithm="ES384",
 )
 ```
 
@@ -71,7 +71,7 @@ from pyjwt_aws_kms import register_aws_kms_algorithms
 register_aws_kms_algorithms()
 ```
 
-This makes PyJWT's asymmetric algorithms (`RS256`, `ES256`, ...) accept a KMS key. Where PyJWT
+This makes PyJWT's asymmetric algorithms (`RS256`, `ES384`, ...) accept a KMS key. Where PyJWT
 already has the algorithm (that is, when `cryptography` is installed), it is wrapped, and anything
 other than a `KMSKey` (a PEM string, a `cryptography` key object, a `PyJWK`) is handled exactly as
 before. You can mix KMS and local keys in the same application. Without `cryptography`, PyJWT has no
@@ -172,8 +172,8 @@ metadata from KMS, fetched once with `kms:GetPublicKey` and cached:
 public_key = key.public_key()
 public_key.der                 # DER-encoded SubjectPublicKeyInfo
 public_key.key_arn             # the concrete key's ARN, even if key_id is an alias
-public_key.key_spec            # e.g. "ECC_NIST_P256"
-public_key.signing_algorithms  # e.g. ("ECDSA_SHA_256",)
+public_key.key_spec            # e.g. "ECC_NIST_P384"
+public_key.signing_algorithms  # e.g. ("ECDSA_SHA_384",)
 ```
 
 ### Verifying without KMS
@@ -357,10 +357,10 @@ By default `register_aws_kms_algorithms()` registers on PyJWT's global registry,
 import jwt
 from pyjwt_aws_kms import register_aws_kms_algorithms
 
-jws = jwt.PyJWS(algorithms=["ES256"])
+jws = jwt.PyJWS(algorithms=["ES384"])
 register_aws_kms_algorithms(jws)
 
-jws.encode(b'{"sub":"x"}', key, algorithm="ES256")
+jws.encode(b'{"sub":"x"}', key, algorithm="ES384")
 ```
 
 `register_aws_kms_algorithms()` never adds an algorithm that an instance was deliberately created without:
@@ -373,7 +373,7 @@ jws.encode(b'{"sub":"x"}', key, algorithm="ES256")
   added back. On a `PyJWS`, it means the names passed in `algorithms=[...]`.
 
 So without `cryptography`, a plain `jwt.PyJWS()` (whose defaults then include no asymmetric
-algorithms) gets none. List the ones you want: `jwt.PyJWS(algorithms=["ES256"])`.
+algorithms) gets none. List the ones you want: `jwt.PyJWS(algorithms=["ES384"])`.
 
 Calling `register_aws_kms_algorithms()` more than once is safe, as is calling it while other threads are
 encoding or decoding.
@@ -419,7 +419,7 @@ client = boto3.client(
     aws_access_key_id="local",  # any value; Local KMS doesn't check them
     aws_secret_access_key="local",
 )
-key = KMSKey("alias/seed_ecc_nist_p256_sign_verify", client)
+key = KMSKey("alias/seed_ecc_nist_p384_sign_verify", client)
 ```
 
 > **Note:** use Local KMS 4.0.0-rc.2 or later. Earlier releases signed `PS256`/`PS384`/`PS512` with
