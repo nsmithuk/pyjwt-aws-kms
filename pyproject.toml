@@ -12,7 +12,7 @@ requires-python = ">=3.12"
 # Pure Python only: signing must not need cryptography or any other native extension.
 dependencies = [
     "boto3>=1.44.6",
-    # <3: register_algorithms() relies on PyJWT's private algorithm registry.
+    # <3: register_aws_kms_algorithms() relies on PyJWT's private algorithm registry.
     "pyjwt>=2.15.1,<3",
     "pyasn1>=0.6.5",
 ]

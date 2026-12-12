@@ -21,7 +21,7 @@ from jwt.algorithms import has_crypto
 from pyasn1.codec.der import encoder
 from pyasn1.type import univ
 
-from pyjwt_aws_kms import KMSAlgorithm, KMSKey, KMSPublicKey, register_algorithms
+from pyjwt_aws_kms import KMSAlgorithm, KMSKey, KMSPublicKey, register_aws_kms_algorithms
 from pyjwt_aws_kms.algorithms import _SPECS
 
 from .stub_kms import StubKMS
@@ -72,7 +72,7 @@ def signing_input_and_signature(token: str) -> tuple[bytes, bytes]:
 
 @pytest.fixture(autouse=True)
 def _registered():
-    register_algorithms()
+    register_aws_kms_algorithms()
 
 
 @pytest.fixture
@@ -405,8 +405,8 @@ def test_register_covers_every_algorithm():
 def test_register_is_idempotent():
     before = {n: jwt.get_algorithm_by_name(n) for n in CASES}
     names = set(jwt.api_jws._jws_global_obj.get_algorithms())
-    register_algorithms()
-    register_algorithms()
+    register_aws_kms_algorithms()
+    register_aws_kms_algorithms()
     for name in CASES:
         algorithm = jwt.get_algorithm_by_name(name)
         assert isinstance(algorithm, KMSAlgorithm)
@@ -418,8 +418,8 @@ def test_register_is_idempotent():
 def test_register_leaves_unrelated_algorithms_alone():
     jws = jwt.PyJWS()
     before = {name: jws.get_algorithm_by_name(name) for name in UNRELATED}
-    register_algorithms(jws)
-    register_algorithms()
+    register_aws_kms_algorithms(jws)
+    register_aws_kms_algorithms()
     for name, algorithm in before.items():
         assert jws.get_algorithm_by_name(name) is algorithm
         assert not isinstance(jwt.get_algorithm_by_name(name), KMSAlgorithm)
@@ -427,8 +427,8 @@ def test_register_leaves_unrelated_algorithms_alone():
 
 def test_register_on_restricted_instance_registers_only_enabled_names(kms):
     jws = jwt.PyJWS(algorithms=["ES256", "HS256"])
-    register_algorithms(jws)
-    register_algorithms(jws)
+    register_aws_kms_algorithms(jws)
+    register_aws_kms_algorithms(jws)
     assert sorted(jws.get_algorithms()) == ["ES256", "HS256"]
     assert isinstance(jws.get_algorithm_by_name("ES256"), KMSAlgorithm)
     with pytest.raises(NotImplementedError):
@@ -439,7 +439,7 @@ def test_register_on_restricted_instance_registers_only_enabled_names(kms):
 
 def test_register_does_not_widen_an_instance_without_asymmetric_algorithms():
     jws = jwt.PyJWS(algorithms=["HS256"])
-    register_algorithms(jws)
+    register_aws_kms_algorithms(jws)
     assert jws.get_algorithms() == ["HS256"]
     for name in CASES:
         with pytest.raises(NotImplementedError):
@@ -448,7 +448,7 @@ def test_register_does_not_widen_an_instance_without_asymmetric_algorithms():
 
 def test_register_on_default_instance():
     jws = jwt.PyJWS()
-    register_algorithms(jws)
+    register_aws_kms_algorithms(jws)
     names = set(jws.get_algorithms())
     # PyJWS() enables PyJWT's defaults, which include asymmetric algorithms only
     # with cryptography. Without it, list them: PyJWS(algorithms=[...]).
@@ -463,7 +463,7 @@ def test_global_registry_without_cryptography(monkeypatch):
     jws = jwt.PyJWS(algorithms=UNRELATED)
     monkeypatch.setattr(jwt.api_jws, "_jws_global_obj", jws)
     monkeypatch.setattr("pyjwt_aws_kms.algorithms.has_crypto", False)
-    register_algorithms()
+    register_aws_kms_algorithms()
     assert set(jws.get_algorithms()) == set(UNRELATED) | set(CASES)
     for name in CASES:
         assert jws.get_algorithm_by_name(name)._delegate is None  # type: ignore[attr-defined]
@@ -474,7 +474,7 @@ def test_global_registry_does_not_restore_unregistered_algorithms(monkeypatch):
     monkeypatch.setattr(jwt.api_jws, "_jws_global_obj", jws)
     # With cryptography, a name missing from the global registry was removed on purpose.
     monkeypatch.setattr("pyjwt_aws_kms.algorithms.has_crypto", True)
-    register_algorithms()
+    register_aws_kms_algorithms()
     assert set(jws.get_algorithms()) == set(UNRELATED)
 
 

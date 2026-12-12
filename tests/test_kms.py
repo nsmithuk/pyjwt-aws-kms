@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
-from pyjwt_aws_kms import KMSAlgorithm, KMSKey, register_algorithms
+from pyjwt_aws_kms import KMSAlgorithm, KMSKey, register_aws_kms_algorithms
 from pyjwt_aws_kms.algorithms import _SPECS, _der_to_raw_signature
 
 from .fake_kms import FakeKMS
@@ -36,7 +36,7 @@ CASES = [
 
 @pytest.fixture(autouse=True)
 def _registered():
-    register_algorithms()
+    register_aws_kms_algorithms()
 
 
 @pytest.fixture
@@ -117,8 +117,8 @@ def test_public_key_cached(kms):
 
 
 def test_register_is_idempotent():
-    register_algorithms()
-    register_algorithms()
+    register_aws_kms_algorithms()
+    register_aws_kms_algorithms()
     algorithm = jwt.get_algorithm_by_name("RS256")
     assert isinstance(algorithm, KMSAlgorithm)
     assert not isinstance(algorithm._delegate, KMSAlgorithm)
@@ -131,7 +131,7 @@ WEAK_RSA_KEY = rsa.generate_private_key(public_exponent=65537, key_size=1024)
 
 def test_minimum_key_length_still_enforced_for_local_keys():
     jws = jwt.PyJWS(options={"enforce_minimum_key_length": True})
-    register_algorithms(jws)
+    register_aws_kms_algorithms(jws)
     with pytest.raises(jwt.InvalidKeyError, match="1024 bits"):
         jws.encode(b"{}", WEAK_RSA_KEY, algorithm="RS256")
 
@@ -268,7 +268,7 @@ def test_jwk_export_of_kms_key_not_supported(kms):
 
 def test_register_on_restricted_instance_skips_disabled_algorithms(kms):
     jws = jwt.PyJWS(algorithms=["ES256"])
-    register_algorithms(jws)
+    register_aws_kms_algorithms(jws)
     assert jws.get_algorithms() == ["ES256"]
     assert isinstance(jws.get_algorithm_by_name("ES256"), KMSAlgorithm)
     key = make_key(kms, ec.generate_private_key(ec.SECP256R1()))
@@ -278,7 +278,7 @@ def test_register_on_restricted_instance_skips_disabled_algorithms(kms):
 
 def test_register_keeps_every_name_registered():
     before = set(jwt.api_jws._jws_global_obj.get_algorithms())
-    register_algorithms()
+    register_aws_kms_algorithms()
     assert set(jwt.api_jws._jws_global_obj.get_algorithms()) == before
 
 

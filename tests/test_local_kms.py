@@ -33,7 +33,7 @@ from botocore.exceptions import (
 from pyasn1.codec.der import encoder
 from pyasn1.type import univ
 
-from pyjwt_aws_kms import KMSKey, register_algorithms
+from pyjwt_aws_kms import KMSKey, register_aws_kms_algorithms
 
 pytestmark = pytest.mark.integration
 
@@ -95,7 +95,7 @@ def client():
 
 @pytest.fixture(autouse=True)
 def _registered():
-    register_algorithms()
+    register_aws_kms_algorithms()
 
 
 SIGNING_ALGORITHMS = {

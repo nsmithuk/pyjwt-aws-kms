@@ -16,9 +16,9 @@ No changes to how you construct JWTs, manage claims or choose algorithms are req
 from datetime import UTC, datetime, timedelta
 
 import jwt
-from pyjwt_aws_kms import KMSKey, register_algorithms
+from pyjwt_aws_kms import KMSKey, register_aws_kms_algorithms
 
-register_algorithms()
+register_aws_kms_algorithms()
 
 key = KMSKey("arn:aws:kms:eu-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab")
 
@@ -63,12 +63,12 @@ way, and never uses `cryptography`.
 
 ### 1. Register the algorithms
 
-Call `register_algorithms()` once at start-up, before you encode or decode:
+Call `register_aws_kms_algorithms()` once at start-up, before you encode or decode:
 
 ```python
-from pyjwt_aws_kms import register_algorithms
+from pyjwt_aws_kms import register_aws_kms_algorithms
 
-register_algorithms()
+register_aws_kms_algorithms()
 ```
 
 This makes PyJWT's asymmetric algorithms (`RS256`, `ES256`, ...) accept a KMS key. Where PyJWT
@@ -350,20 +350,20 @@ approach when using `kid` for key selection:
 
 ## Using your own `PyJWT` / `PyJWS` instance
 
-By default `register_algorithms()` registers on PyJWT's global registry, which is what
+By default `register_aws_kms_algorithms()` registers on PyJWT's global registry, which is what
 `jwt.encode` and `jwt.decode` use. To keep it contained, register on a `PyJWS` instance instead:
 
 ```python
 import jwt
-from pyjwt_aws_kms import register_algorithms
+from pyjwt_aws_kms import register_aws_kms_algorithms
 
 jws = jwt.PyJWS(algorithms=["ES256"])
-register_algorithms(jws)
+register_aws_kms_algorithms(jws)
 
 jws.encode(b'{"sub":"x"}', key, algorithm="ES256")
 ```
 
-`register_algorithms()` never adds an algorithm that an instance was deliberately created without:
+`register_aws_kms_algorithms()` never adds an algorithm that an instance was deliberately created without:
 
 - An algorithm the instance has is wrapped. Only the algorithms enabled on a
   `PyJWS(algorithms=[...])` instance are wrapped.
@@ -375,7 +375,7 @@ jws.encode(b'{"sub":"x"}', key, algorithm="ES256")
 So without `cryptography`, a plain `jwt.PyJWS()` (whose defaults then include no asymmetric
 algorithms) gets none. List the ones you want: `jwt.PyJWS(algorithms=["ES256"])`.
 
-Calling `register_algorithms()` more than once is safe, as is calling it while other threads are
+Calling `register_aws_kms_algorithms()` more than once is safe, as is calling it while other threads are
 encoding or decoding.
 
 ## Not supported

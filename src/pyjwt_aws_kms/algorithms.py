@@ -210,7 +210,7 @@ class KMSAlgorithm(Algorithm):
         return self._require_delegate().from_jwk(jwk)
 
 
-def register_algorithms(jws: jwt.PyJWS | None = None) -> None:
+def register_aws_kms_algorithms(jws: jwt.PyJWS | None = None) -> None:
     """Make PyJWT accept :class:`KMSKey` for the asymmetric algorithms.
 
     A name PyJWT already has is wrapped, and the wrapper falls back to the
